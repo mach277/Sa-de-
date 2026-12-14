@@ -81,6 +81,14 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0;color:var(--acc2)}
 .good{color:var(--ok)}.badc{color:var(--bad)}
 .alert{background:rgba(251,191,36,.16);border:1px solid rgba(251,191,36,.38);color:#fde68a;border-radius:16px;padding:11px 12px;font-size:14px;margin-bottom:14px;-webkit-backdrop-filter:var(--glass);backdrop-filter:var(--glass)}
 .scroll{overflow-x:auto}
+.mt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}.mt.t3{grid-template-columns:1fr 1fr 1fr}
+.mt button{background:rgba(255,255,255,.08);color:var(--text);border:1px solid rgba(255,255,255,.18);box-shadow:none;padding:12px 6px}
+.mt button.ok{background:linear-gradient(180deg,rgba(52,211,153,.55),rgba(16,185,129,.4));border-color:rgba(110,231,183,.8);color:#fff}
+.mt button.no{background:linear-gradient(180deg,rgba(248,113,113,.55),rgba(220,38,38,.4));border-color:rgba(252,165,165,.8);color:#fff}
+.mt button.nt{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.5)}
+.mbar{height:12px;border-radius:8px;background:rgba(255,255,255,.1);overflow:hidden;margin:8px 0}.mbar i{display:block;height:100%;background:linear-gradient(90deg,#a78bfa,#34d399);border-radius:8px}
+.mgrid{display:grid;grid-template-columns:auto repeat(4,1fr);gap:4px 6px;font-size:14px;text-align:center;align-items:center}.mgrid .h{font-size:11px;color:var(--muted)}
+.dnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}.dnav button{width:44px;padding:8px 0}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,header,nav{background:#1c0f3d}}
 </style>
 </head>
@@ -95,6 +103,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0;color:var(--acc2)}
 <button data-v="treinos"><span>🏋️</span>Treinos</button>
 <button data-v="dieta"><span>🥗</span>Dieta</button>
 <button data-v="macros"><span>🧮</span>Macros</button>
+<button data-v="metas"><span>✅</span>Metas</button>
 <button data-v="exames"><span>🧪</span>Exames</button>
 </nav>
 <div class="toast" id="toast"></div>
@@ -301,7 +310,7 @@ function botoesPlano(){return `<div class="row" style="margin-top:8px">${PLANO.m
 /* ============ ESTADO ============ */
 const KEY="saude.v1";
 let S = load();
-function norm(x){x.exames=x.exames||{};x.diario=x.diario||{};x.logs=x.logs||[];x.cargas=x.cargas||{};x.perfil=x.perfil||{};x.atividades=x.atividades||[];x.meusAlim=x.meusAlim||[];x.composicao=x.composicao||[];x.ciclo=x.ciclo||null;return x;}
+function norm(x){x.exames=x.exames||{};x.diario=x.diario||{};x.logs=x.logs||[];x.cargas=x.cargas||{};x.perfil=x.perfil||{};x.atividades=x.atividades||[];x.meusAlim=x.meusAlim||[];x.composicao=x.composicao||[];x.ciclo=x.ciclo||null;x.check=x.check||{};return x;}
 function load(){
  try{const s=JSON.parse(localStorage.getItem(KEY)); if(s) return norm(s);}catch(e){}
  return norm({exames:JSON.parse(JSON.stringify(SEED_EXAMES)),diario:{},logs:[],cargas:{},perfil:{nome:"",nasc:"",altura:""}});
@@ -314,7 +323,7 @@ const fmtD=d=>{const [y,m,dd]=d.split("-");return `${dd}/${m}/${y}`;};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ============ VERSÃO / ATUALIZAÇÃO ============ */
-const APP_VERSION="1.2";
+const APP_VERSION="1.3";
 function atualizar(){ // recarrega ignorando o cache do Safari
  toast("Atualizando…");
  const u=location.pathname+"?v="+Date.now()+location.hash;
@@ -344,8 +353,55 @@ function render(){
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view));
  const m=document.getElementById("main");
  const sub_=document.getElementById("hSub");
- ({hoje:vHoje,evolucao:vEvolucao,treinos:vTreinos,exames:vExames,dieta:vDieta,macros:vMacros,config:vConfig})[view](m,sub_);
+ ({hoje:vHoje,evolucao:vEvolucao,treinos:vTreinos,exames:vExames,dieta:vDieta,macros:vMacros,metas:vMetas,config:vConfig})[view](m,sub_);
  window.scrollTo(0,0);
+}
+
+/* ============ METAS DIÁRIAS (falhei / cumpri) ============ */
+const META_AGUA=2500,SONO_MIN=390,SONO_MAX=480;
+let metaDia=hoje();
+const ITENS_META=[["dieta","🥗","Dieta"],["treino","🏋️","Treino"],["agua","💧","Água"],["sono","😴","Sono"]];
+function mdur(c){if(!c||!c.dorm||!c.acord)return null;const[a,b]=c.dorm.split(":").map(Number),[x,y]=c.acord.split(":").map(Number);let m=(x*60+y)-(a*60+b);if(m<=0)m+=1440;return m;}
+function mfmt(m){return Math.floor(m/60)+"h"+String(m%60).padStart(2,"0");}
+/* devolve "ok" | "no" | "nt" (folga) | null (sem registro) */
+function metaSt(d,k){const c=(S.check||{})[d];if(!c)return null;
+ if(k==="agua")return c.agua>0?(c.agua>=META_AGUA?"ok":(d<hoje()?"no":null)):(c.aguaNo?"no":null);
+ if(k==="sono"){const m=mdur(c);if(m===null)return null;return m>=SONO_MIN&&m<=SONO_MAX?"ok":"no";}
+ return c[k]||null;}
+function metaCheck(d){return (S.check[d]=S.check[d]||{});}
+function metaSet(k,v){const c=metaCheck(metaDia);c[k]=c[k]===v?null:v;save();renderKeep();}
+function metaAgua(n){const c=metaCheck(metaDia);c.agua=Math.max(0,(c.agua||0)+n);save();renderKeep();}
+function metaAguaOutro(){const v=parseInt(prompt("Quantos ml?"),10);if(v>0)metaAgua(v);}
+function metaSono(){const c=metaCheck(metaDia);c.dorm=document.getElementById("m_dorm").value;c.acord=document.getElementById("m_acord").value;save();renderKeep();}
+function metaDiaMover(n){const d=addDias(metaDia,n);if(d>hoje())return;metaDia=d;render();}
+function metaSeq(){let n=0,d=hoje();const ok=x=>ITENS_META.every(i=>{const s=metaSt(x,i[0]);return s==="ok"||(i[0]==="treino"&&s==="nt");});
+ if(!ok(d))d=addDias(d,-1);while(ok(d)){n++;d=addDias(d,-1);}return n;}
+function metaPct(dias){let c=0,t=0;for(let i=0;i<dias;i++){const d=addDias(hoje(),-i);ITENS_META.forEach(it=>{const s=metaSt(d,it[0]);if(s==="ok"){c++;t++;}else if(s==="no")t++;});}return t?Math.round(100*c/t):null;}
+function vMetas(m,sub_){
+ document.getElementById("hTitle").textContent="Metas";
+ const d=metaDia,c=S.check[d]||{},ehH=d===hoje();
+ sub_.textContent=new Date(d+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"long",day:"numeric",month:"long"});
+ const st=k=>metaSt(d,k),mlA=c.agua||0,dm=mdur(c),sA=st("sono");
+ const b2=(k,a,b)=>`<div class="mt"><button class="${st(k)==="ok"?"ok":""}" onclick="metaSet('${k}','ok')">✅ Cumpri</button><button class="${st(k)==="no"?"no":""}" onclick="metaSet('${k}','no')">❌ Falhei</button></div>`;
+ const hist=Array.from({length:14},(_,i)=>addDias(hoje(),-i));
+ const ic=s=>s==="ok"?"✅":s==="no"?"❌":s==="nt"?"➖":"·";
+ const seq=metaSeq(),p7=metaPct(7),p30=metaPct(30);
+ m.innerHTML=`
+ <div class="dnav"><button class="sec" onclick="metaDiaMover(-1)">‹</button><div style="text-align:center"><b>${ehH?"Hoje":fmtD(d)}</b></div><button class="sec" onclick="metaDiaMover(1)" ${ehH?"disabled style='opacity:.3'":""}>›</button></div>
+ <div class="card"><h2>🥗 Dieta</h2><div class="muted">Seguiu o plano alimentar hoje?</div>${b2("dieta")}</div>
+ <div class="card"><h2>🏋️ Treino</h2><div class="muted">Fez o treino do dia?</div><div class="mt t3"><button class="${st("treino")==="ok"?"ok":""}" onclick="metaSet('treino','ok')">✅ Cumpri</button><button class="${st("treino")==="no"?"no":""}" onclick="metaSet('treino','no')">❌ Falhei</button><button class="${st("treino")==="nt"?"nt":""}" onclick="metaSet('treino','nt')">➖ Folga</button></div></div>
+ <div class="card"><h2>💧 Água <span class="muted" style="font-weight:400">· meta ${(META_AGUA/1000).toLocaleString("pt-BR")} L</span></h2>
+  <div style="font-size:28px;font-weight:700">${(mlA/1000).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:2})} L <span class="muted">${mlA>=META_AGUA?"✅ meta batida":"faltam "+((META_AGUA-mlA)/1000).toLocaleString("pt-BR",{maximumFractionDigits:2})+" L"}</span></div>
+  <div class="mbar"><i style="width:${Math.min(100,100*mlA/META_AGUA)}%"></i></div>
+  <div class="row"><button class="sec sm" onclick="metaAgua(250)">+250 ml</button><button class="sec sm" onclick="metaAgua(500)">+500 ml</button><button class="sec sm" onclick="metaAgua(1000)">+1 L</button><button class="sec sm" onclick="metaAguaOutro()">Outro</button><button class="sec sm" onclick="metaAgua(-250)">−250</button></div></div>
+ <div class="card"><h2>😴 Sono <span class="muted" style="font-weight:400">· meta ${mfmt(SONO_MIN)} a ${mfmt(SONO_MAX)}</span></h2>
+  <div class="row"><div style="flex:1"><div class="muted">Dormi às</div><input type="time" id="m_dorm" value="${c.dorm||""}" onchange="metaSono()"></div><div style="flex:1"><div class="muted">Acordei às</div><input type="time" id="m_acord" value="${c.acord||""}" onchange="metaSono()"></div></div>
+  ${dm!==null?`<div style="margin-top:10px;font-size:20px;font-weight:650">${mfmt(dm)} de sono ${sA==="ok"?"✅ dentro da meta":dm<SONO_MIN?"❌ abaixo da meta":"❌ acima da meta"}</div>`:`<div class="muted" style="margin-top:8px">Informe os dois horários para calcular.</div>`}</div>
+ <div class="card"><h2>Resumo</h2>
+  <div class="row"><div class="kpi" style="flex:1"><div class="l">Sequência</div><div class="v">${seq} ${seq===1?"dia":"dias"}</div></div><div class="kpi" style="flex:1"><div class="l">7 dias</div><div class="v">${p7===null?"—":p7+"%"}</div></div><div class="kpi" style="flex:1"><div class="l">30 dias</div><div class="v">${p30===null?"—":p30+"%"}</div></div></div>
+  <div class="muted" style="margin:8px 0">Sequência = dias seguidos com tudo cumprido (folga de treino conta). % = cumpri ÷ (cumpri + falhei) nos itens lançados.</div>
+  <div class="mgrid"><div class="h"></div>${ITENS_META.map(i=>`<div class="h">${i[1]}<br>${i[2]}</div>`).join("")}
+  ${hist.map(x=>`<div class="muted" style="text-align:left;cursor:pointer" onclick="metaDia='${x}';render()">${x===hoje()?"Hoje":fmtD(x).slice(0,5)}</div>${ITENS_META.map(i=>`<div>${ic(metaSt(x,i[0]))}</div>`).join("")}`).join("")}</div></div>`;
 }
 
 function renderKeep(){const y=window.scrollY;render();window.scrollTo(0,y);}
