@@ -323,7 +323,7 @@ const fmtD=d=>{const [y,m,dd]=d.split("-");return `${dd}/${m}/${y}`;};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ============ VERSÃO / ATUALIZAÇÃO ============ */
-const APP_VERSION="1.3";
+const APP_VERSION="1.4";
 function atualizar(){ // recarrega ignorando o cache do Safari
  toast("Atualizando…");
  const u=location.pathname+"?v="+Date.now()+location.hash;
@@ -389,7 +389,7 @@ function vMetas(m,sub_){
  m.innerHTML=`
  <div class="dnav"><button class="sec" onclick="metaDiaMover(-1)">‹</button><div style="text-align:center"><b>${ehH?"Hoje":fmtD(d)}</b></div><button class="sec" onclick="metaDiaMover(1)" ${ehH?"disabled style='opacity:.3'":""}>›</button></div>
  <div class="card"><h2>🥗 Dieta</h2><div class="muted">Seguiu o plano alimentar hoje?</div>${b2("dieta")}</div>
- <div class="card"><h2>🏋️ Treino</h2><div class="muted">Fez o treino do dia?</div><div class="mt t3"><button class="${st("treino")==="ok"?"ok":""}" onclick="metaSet('treino','ok')">✅ Cumpri</button><button class="${st("treino")==="no"?"no":""}" onclick="metaSet('treino','no')">❌ Falhei</button><button class="${st("treino")==="nt"?"nt":""}" onclick="metaSet('treino','nt')">➖ Folga</button></div></div>
+ <div class="card"><h2>🏋️ Treino</h2><div class="muted">Fez o treino do dia?</div><div class="mt t3"><button class="${st("treino")==="ok"?"ok":""}" onclick="metaSet('treino','ok')">✅ Cumpri</button><button class="${st("treino")==="no"?"no":""}" onclick="metaSet('treino','no')">❌ Falhei</button><button class="${st("treino")==="nt"?"nt":""}" onclick="metaSet('treino','nt')">➖ Folga</button></div>${htmlKarate(d)}<div class="muted" style="margin-top:6px">Karatê = gasto médio estimado, entra no balanço do dia.</div></div>
  <div class="card"><h2>💧 Água <span class="muted" style="font-weight:400">· meta ${(META_AGUA/1000).toLocaleString("pt-BR")} L</span></h2>
   <div style="font-size:28px;font-weight:700">${(mlA/1000).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:2})} L <span class="muted">${mlA>=META_AGUA?"✅ meta batida":"faltam "+((META_AGUA-mlA)/1000).toLocaleString("pt-BR",{maximumFractionDigits:2})+" L"}</span></div>
   <div class="mbar"><i style="width:${Math.min(100,100*mlA/META_AGUA)}%"></i></div>
@@ -403,6 +403,18 @@ function vMetas(m,sub_){
   <div class="mgrid"><div class="h"></div>${ITENS_META.map(i=>`<div class="h">${i[1]}<br>${i[2]}</div>`).join("")}
   ${hist.map(x=>`<div class="muted" style="text-align:left;cursor:pointer" onclick="metaDia='${x}';render()">${x===hoje()?"Hoje":fmtD(x).slice(0,5)}</div>${ITENS_META.map(i=>`<div>${ic(metaSt(x,i[0]))}</div>`).join("")}`).join("")}</div></div>`;
 }
+
+/* ============ KARATÊ (gasto médio estimado) ============ */
+const KARATE_KCAL=400,KARATE_MIN=40;
+const karateKcal=()=>+S.perfil.karate||KARATE_KCAL;
+const karateIdx=d=>S.atividades.findIndex(x=>x.data===d&&x.est&&x.tipo==="Karatê Kyokushin");
+function karateToggle(d){const i=karateIdx(d);
+ if(i>=0){S.atividades.splice(i,1);}
+ else{S.atividades.push({data:d,tipo:"Karatê Kyokushin",nome:"Karatê Kyokushin (estimado)",dur:KARATE_MIN,dist:0,fc:0,kcal:karateKcal(),est:true});
+  const c=metaCheck(d);if(c.treino!=="ok"){c.treino="ok";}}
+ save();toast(i>=0?"Karatê removido":"Karatê registrado ✓");renderKeep();}
+function htmlKarate(d){const f=karateIdx(d)>=0;
+ return `<button class="${f?"ok":"sec"}" style="width:100%;margin-top:8px;${f?"background:linear-gradient(180deg,rgba(52,211,153,.55),rgba(16,185,129,.4));border-color:rgba(110,231,183,.8);color:#fff":""}" onclick="karateToggle('${d}')">${f?"🥋 Karatê feito · "+karateKcal()+" kcal (toque para desfazer)":"🥋 Fiz karatê ("+KARATE_MIN+" min · ~"+karateKcal()+" kcal)"}</button>`;}
 
 function renderKeep(){const y=window.scrollY;render();window.scrollTo(0,y);}
 
@@ -499,8 +511,9 @@ function ingeridas(d){const c=comidasDoDia(d);return c.length?c.reduce((a,x)=>a+
 function gastoDia(d){ // gasto real = total do Garmin; sem ele, estima pelo metabolismo basal
  const x=S.diario[d]||{},tot=+x.kcal||0,at=+x.kcala||0;
  const tr=atividadesDoDia(d).reduce((a,y)=>a+y.kcal,0),t=tmb(d);
- if(tot)return {v:tot,fonte:"total do Garmin",real:true};
- if(at&&t)return {v:t+at,fonte:"basal (bioimpedância/fórmula) + ativas do Garmin",real:false};
+ const ek=S.atividades.filter(x=>x.data===d&&x.est).reduce((a,x)=>a+(+x.kcal||0),0),eTxt=ek?" + karatê estimado ("+ek+" kcal)":"";
+ if(tot)return {v:tot+ek,fonte:"total do Garmin"+eTxt,real:true};
+ if(at&&t)return {v:t+at+ek,fonte:"basal (bioimpedância/fórmula) + ativas do Garmin"+eTxt,real:false};
  if(tr&&t)return {v:Math.round(t*1.2+tr),fonte:"basal × 1,2 + treinos (estimativa)",real:false};
  return null;
 }
@@ -705,7 +718,7 @@ function vTreinos(m,sub_){
  const forca=wk.filter(a=>a.k==="log").length,outras=wk.filter(a=>a.k==="ativ").length;
  const min=wk.reduce((a,x)=>a+x.dur,0),kc=wk.reduce((a,x)=>a+x.kcal,0);
  const hist=todos.slice().sort((a,b)=>b.data.localeCompare(a.data)).slice(0,15);
- m.innerHTML=`${htmlCiclo()}<div class="card"><h2>Esta semana</h2><div class="kpis">
+ m.innerHTML=`${htmlCiclo()}<div class="card"><h2>🥋 Karatê Kyokushin</h2><div class="muted">Sem registro no relógio: um toque lança ${KARATE_MIN} min e ~${karateKcal()} kcal (média) de hoje.</div>${htmlKarate(hoje())}</div><div class="card"><h2>Esta semana</h2><div class="kpis">
   <div class="kpi"><div class="l">Treinos de força</div><div class="v">${forca}/5</div></div>
   <div class="kpi"><div class="l">Cardio e outras</div><div class="v">${outras}</div></div>
   <div class="kpi"><div class="l">Tempo ativo</div><div class="v">${nf(min)} min</div></div>
@@ -923,7 +936,7 @@ function vEvolucao(m,sub_){
 /* ============ CONFIG ============ */
 function vConfig(m,sub_){document.getElementById("hTitle").textContent="Ajustes";sub_.textContent="";
  const n=S.logs.length,ne=Object.values(S.exames).reduce((a,e)=>a+Object.keys(e.hist).length,0);
- m.innerHTML=`<div class="card"><h2>Perfil e meta</h2><div class="grid3"><div><label>Nome</label><input id="p_nome" value="${esc(S.perfil.nome||"")}"></div><div><label>Altura (cm)</label><input id="p_alt" type="number" inputmode="numeric" value="${S.perfil.altura||""}"></div><div><label>Meta de peso (kg)</label><input id="p_meta" type="number" step="0.1" inputmode="decimal" value="${S.perfil.meta||""}"></div></div>
+ m.innerHTML=`<div class="card"><h2>Perfil e meta</h2><div class="grid3"><div><label>Nome</label><input id="p_nome" value="${esc(S.perfil.nome||"")}"></div><div><label>Altura (cm)</label><input id="p_alt" type="number" inputmode="numeric" value="${S.perfil.altura||""}"></div><div><label>Meta de peso (kg)</label><input id="p_meta" type="number" step="0.1" inputmode="decimal" value="${S.perfil.meta||""}"></div><div><label>Karatê 40 min (kcal)</label><input id="p_karate" type="number" inputmode="numeric" placeholder="400" value="${S.perfil.karate||""}"></div></div>
  <div class="grid2" style="margin-top:8px"><div><label>Nascimento</label><input id="p_nasc" type="date" value="${S.perfil.nasc||""}"></div><div><label>Sexo</label><select id="p_sexo"><option value="m" ${S.perfil.sexo!=="f"?"selected":""}>Masculino</option><option value="f" ${S.perfil.sexo==="f"?"selected":""}>Feminino</option></select></div></div>
  <p class="muted" style="margin:6px 0 0">Altura, nascimento e sexo servem só para estimar o metabolismo basal nos dias em que você não informa o total do Garmin.</p>
  <div class="row" style="margin-top:8px"><button onclick="salvarPerfil()">Salvar</button></div></div>
@@ -937,7 +950,7 @@ function vConfig(m,sub_){document.getElementById("hTitle").textContent="Ajustes"
 function importarTexto(){try{const s=JSON.parse(document.getElementById("imptxt").value);if(!s.exames)throw 0;S=norm(s);aplicarCiclo();save();toast("Backup importado");render();}catch(e){toast("Texto inválido");}}
 function importar(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const s=JSON.parse(r.result);if(!s.exames)throw 0;S=norm(s);aplicarCiclo();save();toast("Backup importado");render();}catch(e){toast("Arquivo inválido");}};r.readAsText(f);}
 
-function salvarPerfil(){const g=id=>document.getElementById(id).value;S.perfil.nome=g("p_nome");S.perfil.altura=g("p_alt");S.perfil.meta=g("p_meta");S.perfil.nasc=g("p_nasc");S.perfil.sexo=g("p_sexo");save();toast("Salvo ✓");}
+function salvarPerfil(){const g=id=>document.getElementById(id).value;S.perfil.nome=g("p_nome");S.perfil.altura=g("p_alt");S.perfil.meta=g("p_meta");S.perfil.nasc=g("p_nasc");S.perfil.sexo=g("p_sexo");S.perfil.karate=g("p_karate");save();toast("Salvo ✓");}
 const mainEl=document.getElementById("main");
 mainEl.addEventListener("input",e=>{if(view==="hoje"&&e.target.id&&e.target.id.startsWith("d_")){lerCampos();atualizarBalanco();}});
 mainEl.addEventListener("change",e=>{if(view==="hoje"&&e.target.id&&e.target.id.startsWith("d_")){lerCampos();save();}});
