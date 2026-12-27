@@ -89,6 +89,9 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0;color:var(--acc2)}
 .mbar{height:12px;border-radius:8px;background:rgba(255,255,255,.1);overflow:hidden;margin:8px 0}.mbar i{display:block;height:100%;background:linear-gradient(90deg,#a78bfa,#34d399);border-radius:8px}
 .mgrid{display:grid;grid-template-columns:auto repeat(4,1fr);gap:4px 6px;font-size:14px;text-align:center;align-items:center}.mgrid .h{font-size:11px;color:var(--muted)}
 .dnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}.dnav button{width:44px;padding:8px 0}
+.btnf{display:inline-block;padding:10px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);cursor:pointer;margin:0;font-size:14px;color:var(--text)}.btnf.sm{padding:5px 9px}.btnf input{display:none}
+img.mini{width:40px;height:40px;object-fit:cover;border-radius:10px;cursor:pointer}
+.fotoOv{position:fixed;inset:0;z-index:99;background:rgba(10,5,25,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px}.fotoOv img{max-width:100%;max-height:80vh;border-radius:14px}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card,header,nav{background:#1c0f3d}}
 </style>
 </head>
@@ -336,7 +339,7 @@ const fmtD=d=>{const [y,m,dd]=d.split("-");return `${dd}/${m}/${y}`;};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ============ VERSÃO / ATUALIZAÇÃO ============ */
-const APP_VERSION="1.5";
+const APP_VERSION="1.6";
 function atualizar(){ // recarrega ignorando o cache do Safari
  toast("Atualizando…");
  const u=location.pathname+"?v="+Date.now()+location.hash;
@@ -363,6 +366,7 @@ function adesao(x){if(!x||!x.ref)return null;const n=Object.values(x.ref).filter
 let view="hoje", sub=null;
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{view=b.dataset.v;sub=null;render();});
 function render(){
+ cbParar();
  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===view));
  const m=document.getElementById("main");
  const sub_=document.getElementById("hSub");
@@ -431,6 +435,55 @@ function htmlKarate(d){const f=karateIdx(d)>=0;
 
 function renderKeep(){const y=window.scrollY;render();window.scrollTo(0,y);}
 
+/* ============ FOTOS (IndexedDB: não cabem no localStorage) ============ */
+let _fdb;
+function fdb(){return _fdb=_fdb||new Promise((ok,no)=>{const r=indexedDB.open("saude.fotos",1);r.onupgradeneeded=()=>r.result.createObjectStore("f");r.onsuccess=()=>ok(r.result);r.onerror=()=>{_fdb=null;no(r.error);};});}
+async function fop(modo,fn){const db=await fdb();return new Promise((ok,no)=>{const t=db.transaction("f",modo),r=fn(t.objectStore("f"));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error);});}
+function fotoReduzir(file){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const k=Math.min(1,1024/Math.max(im.width,im.height)),cv=document.createElement("canvas");cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext("2d").drawImage(im,0,0,cv.width,cv.height);URL.revokeObjectURL(u);ok(cv.toDataURL("image/jpeg",.75));};im.onerror=()=>{URL.revokeObjectURL(u);no(new Error("imagem inválida"));};im.src=u;});}
+async function fotoAnexar(item,file){try{const data=await fotoReduzir(file),id="f"+Date.now()+Math.floor(Math.random()*1e4);await fop("readwrite",o=>o.put(data,id));item.foto=id;save();}catch(e){toast("Não consegui salvar a foto");}}
+function fotoItem(i,inp){const f=inp.files[0];if(!f)return;lerCampos();fotoAnexar(dia(diaSel).comidas[i],f).then(renderKeep);}
+function fotoApagar(id){fop("readwrite",o=>o.delete(id)).catch(()=>{});}
+function fotoMiniaturas(){document.querySelectorAll("img[data-foto]:not([src])").forEach(async im=>{try{const d=await fop("readonly",o=>o.get(im.dataset.foto));if(d)im.src=d;else im.alt="sem foto";}catch(e){}});}
+new MutationObserver(fotoMiniaturas).observe(document.documentElement,{childList:true,subtree:true});
+async function fotoVer(id){const d=await fop("readonly",o=>o.get(id));if(!d)return toast("Foto não encontrada neste aparelho");
+ const o=document.createElement("div");o.className="fotoOv";o.innerHTML=`<img src="${d}" alt="foto do prato"><div class="row" style="justify-content:center"><button class="sec">Fechar</button><button class="sec">Apagar foto</button></div>`;
+ const [fechar,apagar]=o.querySelectorAll("button");fechar.onclick=()=>o.remove();
+ apagar.onclick=()=>{if(!confirm("Apagar esta foto?"))return;Object.values(S.diario).forEach(x=>(x.comidas||[]).forEach(c=>{if(c.foto===id)delete c.foto;}));save();fotoApagar(id);o.remove();renderKeep();};
+ document.body.appendChild(o);}
+
+/* ============ CÓDIGO DE BARRAS (Open Food Facts) ============ */
+let _zx,_leitor;
+function cbLib(){return _zx=_zx||new Promise((ok,no)=>{if(window.ZXing)return ok();const sc=document.createElement("script");sc.src="zxing.min.js";sc.onload=ok;sc.onerror=()=>{_zx=null;no(new Error("lib"));};document.head.appendChild(sc);});}
+function cbMsg(t){const e=document.getElementById("cb_msg");if(e)e.textContent=t;}
+function cbParar(){if(_leitor){try{_leitor.reset();}catch(e){}_leitor=null;}const v=document.getElementById("cb_video");if(v)v.innerHTML="";}
+async function cbCamera(){cbParar();
+ try{await cbLib();}catch(e){return cbMsg("Não carreguei o leitor. Confira a internet ou digite o número.");}
+ const box=document.getElementById("cb_video");if(!box)return;
+ box.innerHTML=`<video playsinline muted style="width:100%;border-radius:14px;margin-top:8px"></video><button class="sec sm" onclick="cbParar()">Parar câmera</button>`;
+ cbMsg("Aponte a câmera para o código de barras.");_leitor=new ZXing.BrowserMultiFormatReader();
+ try{await _leitor.decodeFromConstraints({video:{facingMode:"environment"}},box.querySelector("video"),r=>{if(r&&_leitor){const n=r.getText();cbParar();cbBuscar(n);}});}
+ catch(e){cbParar();cbMsg("Sem acesso à câmera. Use \"Foto do código\" ou digite o número.");}}
+async function cbFoto(inp){const f=inp.files[0];if(!f)return;cbParar();cbMsg("Lendo a foto…");let u;
+ try{await cbLib();u=URL.createObjectURL(f);const r=await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(u);cbBuscar(r.getText());}
+ catch(e){cbMsg("Não li o código na foto. Tente mais de perto, com boa luz, ou digite o número.");}
+ finally{inp.value="";if(u)URL.revokeObjectURL(u);}}
+function cbUsar(a){calc.sel=Object.assign({gr:"Código de barras"},a);calc.g=a.porcao||100;renderCalcSel();const e=document.getElementById("calcSel");if(e)e.scrollIntoView({behavior:"smooth",block:"center"});}
+async function cbBuscar(num){const ean=String(num||"").replace(/\D/g,"");if(ean.length<8)return cbMsg("Informe o número completo do código.");
+ const salvo=S.meusAlim.find(a=>a.ean===ean);if(salvo){cbMsg("Já estava em Meus alimentos: "+salvo.n);return cbUsar(salvo);}
+ cbMsg("Buscando "+ean+"…");
+ try{const res=await fetch(`https://world.openfoodfacts.org/api/v2/product/${ean}.json?fields=product_name,product_name_pt,brands,serving_quantity,nutriments`);
+  if(!res.ok&&res.status!==404)throw new Error(res.status);
+  const j=await res.json(),p=j.product;
+  if(!p)return cbMsg("Produto "+ean+" não está na base. Cadastre pelo rótulo em \"Meus alimentos\".");
+  const nu=p.nutriments||{},v=k=>+nu[k+"_100g"]||0;
+  const kcal=v("energy-kcal")||Math.round(v("energy-kj")/4.184)||Math.round(v("energy")/4.184);
+  const nome=[p.product_name_pt||p.product_name||("Produto "+ean),(p.brands||"").split(",")[0]].filter(Boolean).join(" · ");
+  if(!kcal)return cbMsg(nome+": a base não tem as calorias. Cadastre pelo rótulo em \"Meus alimentos\".");
+  const a={n:nome,k:Math.round(kcal),p:v("proteins"),c:v("carbohydrates"),f:v("fat"),ean,porcao:+p.serving_quantity||0};
+  S.meusAlim.push(a);save();renderMeusAlim();cbMsg("Encontrado e salvo em Meus alimentos: "+nome);cbUsar(a);
+ }catch(e){cbMsg("Não consegui consultar a base agora. Confira a internet e tente de novo.");}}
+
+
 
 let calc={q:"",sel:null,g:100,prato:[],res:[],ref:null};
 const STOP=new Set(["de","da","do","das","dos","com","e","a","o","em","na","no","para","um","uma"]);
@@ -494,7 +547,10 @@ function apagarMeuAlim(i){if(!confirm("Apagar este alimento?"))return;S.meusAlim
 function renderMeusAlim(){const el=document.getElementById("meusAlim");if(!el)return;el.innerHTML=S.meusAlim.length?`<div class="list" style="margin-top:8px">${S.meusAlim.map((a,i)=>`<div class="item"><div><div class="t">${esc(a.n)}</div><div class="s">100 g: ${nf(a.k)} kcal · P ${fmt1(a.p)} · C ${fmt1(a.c)} · G ${fmt1(a.f)}</div></div><button class="sec sm" onclick="apagarMeuAlim(${i})">✕</button></div>`).join("")}</div>`:"";}
 function vMacros(m,sub_){
  document.getElementById("hTitle").textContent="Macros";sub_.textContent="Calculadora de calorias e macros";
- m.innerHTML=`<div class="card"><h2>Buscar alimento</h2><input id="calc_q" type="search" placeholder="ex.: arroz, ovo, frango grelhado" value="${esc(calc.q)}" oninput="calc.q=this.value;calcBuscar()" autocomplete="off"><div id="calcRes" style="margin-top:10px"></div></div>
+ m.innerHTML=`<div class="card"><h2>📷 Código de barras</h2><div class="row"><button onclick="cbCamera()">Escanear com a câmera</button><label class="btnf">Foto do código<input type="file" accept="image/*" capture="environment" onchange="cbFoto(this)"></label></div>
+  <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="cb_num" inputmode="numeric" placeholder="ou digite o número" style="flex:1"><button class="sec" onclick="cbBuscar(document.getElementById('cb_num').value)">Buscar</button></div>
+  <div id="cb_video"></div><div id="cb_msg" class="muted" style="margin-top:8px">Base gratuita Open Food Facts (precisa de internet). Confira os valores com o rótulo.</div></div>
+ <div class="card"><h2>Buscar alimento</h2><input id="calc_q" type="search" placeholder="ex.: arroz, ovo, frango grelhado" value="${esc(calc.q)}" oninput="calc.q=this.value;calcBuscar()" autocomplete="off"><div id="calcRes" style="margin-top:10px"></div></div>
  <div id="calcSel"></div><div id="calcPrato"></div>
  <div class="card"><details><summary>＋ Meus alimentos (rótulo)</summary><p class="muted" style="margin:4px 0 8px">Cadastre produtos de embalagem, como o seu whey, com os valores <b>por 100 g</b> do rótulo (porção ÷ gramas × 100).</p>
   <div class="grid2"><div style="grid-column:span 2"><label>Nome</label><input id="ma_n" placeholder="ex.: Whey Marca X"></div><div><label>kcal / 100 g</label><input id="ma_k" type="number" inputmode="decimal"></div><div><label>Proteína (g)</label><input id="ma_p" type="number" inputmode="decimal"></div><div><label>Carbo (g)</label><input id="ma_c" type="number" inputmode="decimal"></div><div><label>Gordura (g)</label><input id="ma_f" type="number" inputmode="decimal"></div></div>
@@ -589,7 +645,8 @@ function vHoje(m,sub_){
   <details style="margin-top:8px"><summary>＋ Registrar cardio / outra atividade</summary>${formAtiv(false)}</details>
  </div>
  <div class="card"><h2>Calorias consumidas</h2>
-  ${comidas.length?`<div class="list">${comidas.map((c,i)=>`<div class="item"><div><div class="t">${esc(c.n||"Item")}</div><div class="s">${esc(c.r||"")}${(c.p||c.c||c.f)?" · P "+nf(c.p||0)+" C "+nf(c.c||0)+" G "+nf(c.f||0):""}</div></div><div class="row" style="flex-wrap:nowrap"><b>${nf(c.k)} kcal</b><button class="sec sm" onclick="delComida(${i})">✕</button></div></div>`).join("")}</div><div class="row" style="justify-content:space-between;margin:8px 0 0"><span class="muted">Total</span><b>${nf(totCom)} kcal</b></div>${htmlMacros(diaSel)}`:`<div class="muted">Nada lançado neste dia.</div>`}
+  ${comidas.length?`<div class="list">${comidas.map((c,i)=>`<div class="item"><div><div class="t">${esc(c.n||"Item")}</div><div class="s">${esc(c.r||"")}${(c.p||c.c||c.f)?" · P "+nf(c.p||0)+" C "+nf(c.c||0)+" G "+nf(c.f||0):""}</div></div><div class="row" style="flex-wrap:nowrap;align-items:center">${c.foto?`<img class="mini" data-foto="${c.foto}" alt="foto" onclick="fotoVer('${c.foto}')">`:`<label class="btnf sm" title="Adicionar foto">📷<input type="file" accept="image/*" onchange="fotoItem(${i},this)"></label>`}<b>${nf(c.k)} kcal</b><button class="sec sm" onclick="delComida(${i})">✕</button></div></div>`).join("")}</div><div class="row" style="justify-content:space-between;margin:8px 0 0"><span class="muted">Total</span><b>${nf(totCom)} kcal</b></div>${htmlMacros(diaSel)}`:`<div class="muted">Nada lançado neste dia.</div>`}
+  <div class="row" style="margin-top:10px"><button class="sec sm" onclick="lerCampos();view='macros';render()">📷 Ler código de barras</button></div>
   <details style="margin-top:10px"><summary>＋ Lançar refeição do plano</summary>${botoesPlano()}<div class="row" style="margin-top:8px"><button class="sec sm" onclick="if(view==='hoje')lerCampos();view='dieta';render()">Lista de alimentos e trocas ›</button></div></details>
   ${_chips.length?`<label style="margin-top:10px">Repetir um item usado antes</label><div class="row">${_chips.map((c,i)=>`<button class="sec sm" onclick="addChip(${i})">${esc(c.n)} · ${nf(c.k)}</button>`).join("")}</div>`:""}
   <div class="grid3" style="margin-top:10px;grid-template-columns:1fr 1.3fr .8fr">
@@ -598,6 +655,7 @@ function vHoje(m,sub_){
    <div><label>kcal</label><input id="c_k" type="number" inputmode="numeric"></div>
   </div>
   <div class="grid3" style="margin-top:6px"><div><label>Prot. (g)</label><input id="c_p" type="number" inputmode="decimal" placeholder="opcional"></div><div><label>Carbo (g)</label><input id="c_c" type="number" inputmode="decimal" placeholder="opcional"></div><div><label>Gord. (g)</label><input id="c_f" type="number" inputmode="decimal" placeholder="opcional"></div></div>
+  <div style="margin-top:6px"><label>Foto do prato (opcional)</label><input id="c_foto" type="file" accept="image/*"></div>
   <div class="row" style="margin-top:8px"><button onclick="addComida()">Adicionar</button><button class="sec" onclick="copiarComidas()">Copiar do dia anterior</button></div>
  </div>
  <div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Dieta</h2><span class="pill ${ad===100?"ok":ad>=50?"lo":ad===null?"":"hi"}">${ad===null?"sem registro":ad+"% do plano"}</span></div>
@@ -644,10 +702,12 @@ function addComida(){
  lerCampos();const g=id=>document.getElementById(id).value;const k=+g("c_k");
  if(!k)return toast("Informe as calorias");
  const c=dia(diaSel);c.comidas=c.comidas||[];c.comidas.push({n:g("c_n").trim(),k,r:g("c_ref"),p:+g("c_p")||0,c:+g("c_c")||0,f:+g("c_f")||0});
- save();toast("Adicionado ✓");renderKeep();
+ save();toast("Adicionado ✓");
+ const arq=(document.getElementById("c_foto")||{}).files;
+ if(arq&&arq[0])fotoAnexar(c.comidas[c.comidas.length-1],arq[0]).then(renderKeep);else renderKeep();
 }
 function addChip(i){lerCampos();const x=_chips[i];const c=dia(diaSel);c.comidas=c.comidas||[];c.comidas.push({n:x.n,k:x.k,r:x.r,p:x.p||0,c:x.cc||0,f:x.f||0});save();toast("Adicionado ✓");renderKeep();}
-function delComida(i){lerCampos();dia(diaSel).comidas.splice(i,1);save();renderKeep();}
+function delComida(i){lerCampos();const f=(comidasDoDia(diaSel)[i]||{}).foto;if(f){if(!confirm("Este item tem foto. Apagar os dois?"))return;fotoApagar(f);}dia(diaSel).comidas.splice(i,1);save();renderKeep();}
 function copiarComidas(){
  const src=comidasDoDia(addDias(diaSel,-1));if(!src.length)return toast("O dia anterior não tem itens");
  lerCampos();const c=dia(diaSel);c.comidas=(c.comidas||[]).concat(src.map(x=>({n:x.n,k:x.k,r:x.r,p:x.p||0,c:x.c||0,f:x.f||0})));
