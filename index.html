@@ -339,7 +339,7 @@ const fmtD=d=>{const [y,m,dd]=d.split("-");return `${dd}/${m}/${y}`;};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ============ VERSÃO / ATUALIZAÇÃO ============ */
-const APP_VERSION="1.6";
+const APP_VERSION="1.7";
 function atualizar(){ // recarrega ignorando o cache do Safari
  toast("Atualizando…");
  const u=location.pathname+"?v="+Date.now()+location.hash;
@@ -485,11 +485,13 @@ async function cbBuscar(num){const ean=String(num||"").replace(/\D/g,"");if(ean.
 
 
 
+const PRONTOS=[{n:"Overnight oats (aveia, chia, linhaça, iogurte)",porcao:130,k:184.8,p:7.16,c:24.95,f:6.81,ref:"Desjejum",det:"aveia 30 g · chia 10 g · linhaça 10 g · iogurte Molico zero 80 g"}];
+function addPronto(i){const a=PRONTOS[i],m=mac1(a,a.porcao);lerCampos();pushComida(a.n,m,a.ref);toast("Adicionado ✓");renderKeep();}
 let calc={q:"",sel:null,g:100,prato:[],res:[],ref:null};
 const STOP=new Set(["de","da","do","das","dos","com","e","a","o","em","na","no","para","um","uma"]);
 function calcResultados(){
  const q=semAc(calc.q).trim().split(/\s+/).filter(t=>t&&!STOP.has(t));calc.aprox=false;if(!q.length)return [];
- const pool=S.meusAlim.map((a,i)=>({n:a.n,gr:"Meu alimento",k:+a.k||0,p:+a.p||0,c:+a.c||0,f:+a.f||0,fav:1,mi:i,nn:semAc(a.n)})).concat(TACO_POOL);
+ const pool=PRONTOS.map(a=>({n:a.n,gr:"Pronto · "+a.porcao+" g: "+a.det,k:a.k,p:a.p,c:a.c,f:a.f,porcao:a.porcao,fav:1,nn:semAc(a.n)})).concat(S.meusAlim.map((a,i)=>({n:a.n,gr:"Meu alimento",k:+a.k||0,p:+a.p||0,c:+a.c||0,f:+a.f||0,fav:1,mi:i,nn:semAc(a.n)}))).concat(TACO_POOL);
  pool.forEach(a=>a.sc=q.filter(t=>a.nn.includes(t)).length);
  const best=Math.max(...pool.map(a=>a.sc));if(best===0)return [];
  calc.aprox=best<q.length;
@@ -503,7 +505,7 @@ function calcBuscar(){
  if(!calc.q.trim()){el.innerHTML=`<div class="muted">Digite o nome do alimento, por exemplo "arroz", "ovo cozido" ou "frango grelhado".</div>`;return;}
  el.innerHTML=calc.res.length?`${calc.aprox?`<div class="muted" style="margin-bottom:8px">Sem correspondência exata. Mostrando os mais próximos:</div>`:""}<div class="list">${calc.res.map((a,i)=>`<div class="item" onclick="calcSel(${i})"><div><div class="t">${a.fav?"★ ":""}${esc(a.n)}</div><div class="s">100 g: ${nf(a.k)} kcal · P ${fmt1(a.p)} · C ${fmt1(a.c)} · G ${fmt1(a.f)}</div></div><span class="muted">›</span></div>`).join("")}</div>`:`<div class="muted">Nada encontrado. Tente outra palavra ou cadastre em "Meus alimentos".</div>`;
 }
-function calcSel(i){calc.sel=calc.res[i];calc.g=100;renderCalcSel();const e=document.getElementById("calcSel");if(e)e.scrollIntoView({behavior:"smooth",block:"center"});}
+function calcSel(i){calc.sel=calc.res[i];calc.g=calc.sel.porcao||100;renderCalcSel();const e=document.getElementById("calcSel");if(e)e.scrollIntoView({behavior:"smooth",block:"center"});}
 function renderCalcSel(){
  const el=document.getElementById("calcSel");if(!el)return;const a=calc.sel;
  if(!a){el.innerHTML="";return;}
@@ -646,7 +648,7 @@ function vHoje(m,sub_){
  </div>
  <div class="card"><h2>Calorias consumidas</h2>
   ${comidas.length?`<div class="list">${comidas.map((c,i)=>`<div class="item"><div><div class="t">${esc(c.n||"Item")}</div><div class="s">${esc(c.r||"")}${(c.p||c.c||c.f)?" · P "+nf(c.p||0)+" C "+nf(c.c||0)+" G "+nf(c.f||0):""}</div></div><div class="row" style="flex-wrap:nowrap;align-items:center">${c.foto?`<img class="mini" data-foto="${c.foto}" alt="foto" onclick="fotoVer('${c.foto}')">`:`<label class="btnf sm" title="Adicionar foto">📷<input type="file" accept="image/*" onchange="fotoItem(${i},this)"></label>`}<b>${nf(c.k)} kcal</b><button class="sec sm" onclick="delComida(${i})">✕</button></div></div>`).join("")}</div><div class="row" style="justify-content:space-between;margin:8px 0 0"><span class="muted">Total</span><b>${nf(totCom)} kcal</b></div>${htmlMacros(diaSel)}`:`<div class="muted">Nada lançado neste dia.</div>`}
-  <div class="row" style="margin-top:10px"><button class="sec sm" onclick="lerCampos();view='macros';render()">📷 Ler código de barras</button></div>
+  <div class="row" style="margin-top:10px">${PRONTOS.map((a,i)=>`<button class="sm" onclick="addPronto(${i})">🥣 Overnight oats · ${nf(a.k*a.porcao/100)} kcal</button>`).join("")}<button class="sec sm" onclick="lerCampos();view='macros';render()">📷 Ler código de barras</button></div>
   <details style="margin-top:10px"><summary>＋ Lançar refeição do plano</summary>${botoesPlano()}<div class="row" style="margin-top:8px"><button class="sec sm" onclick="if(view==='hoje')lerCampos();view='dieta';render()">Lista de alimentos e trocas ›</button></div></details>
   ${_chips.length?`<label style="margin-top:10px">Repetir um item usado antes</label><div class="row">${_chips.map((c,i)=>`<button class="sec sm" onclick="addChip(${i})">${esc(c.n)} · ${nf(c.k)}</button>`).join("")}</div>`:""}
   <div class="grid3" style="margin-top:10px;grid-template-columns:1fr 1.3fr .8fr">
