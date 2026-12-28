@@ -326,7 +326,7 @@ function botoesPlano(){return `<div class="row" style="margin-top:8px">${PLANO.m
 /* ============ ESTADO ============ */
 const KEY="saude.v1";
 let S = load();
-function norm(x){x.exames=x.exames||{};x.diario=x.diario||{};x.logs=x.logs||[];x.cargas=x.cargas||{};x.perfil=x.perfil||{};x.atividades=x.atividades||[];x.meusAlim=x.meusAlim||[];x.composicao=x.composicao||[];x.ciclo=x.ciclo||null;x.check=x.check||{};if(x.ciclo2===undefined)x.ciclo2={inicio:"2027-01-11",k:1};return x;}
+function norm(x){x.exames=x.exames||{};x.diario=x.diario||{};x.logs=x.logs||[];x.cargas=x.cargas||{};x.perfil=x.perfil||{};x.atividades=x.atividades||[];x.meusAlim=x.meusAlim||[];x.composicao=x.composicao||[];x.ciclo=x.ciclo||null;x.check=x.check||{};x.prontos=x.prontos||[];if(x.ciclo2===undefined)x.ciclo2={inicio:"2027-01-11",k:1};return x;}
 function load(){
  try{const s=JSON.parse(localStorage.getItem(KEY)); if(s) return norm(s);}catch(e){}
  return norm({exames:JSON.parse(JSON.stringify(SEED_EXAMES)),diario:{},logs:[],cargas:{},perfil:{nome:"",nasc:"",altura:""}});
@@ -339,7 +339,7 @@ const fmtD=d=>{const [y,m,dd]=d.split("-");return `${dd}/${m}/${y}`;};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ============ VERSÃO / ATUALIZAÇÃO ============ */
-const APP_VERSION="1.8";
+const APP_VERSION="1.9";
 function atualizar(){ // recarrega ignorando o cache do Safari
  toast("Atualizando…");
  const u=location.pathname+"?v="+Date.now()+location.hash;
@@ -485,13 +485,20 @@ async function cbBuscar(num){const ean=String(num||"").replace(/\D/g,"");if(ean.
 
 
 
-const PRONTOS=[{n:"Overnight oats com whey",porcao:160,k:225.2,p:20.82,c:22.15,f:6.47,ref:"Desjejum",det:"aveia 30 g · chia 10 g · linhaça 10 g · iogurte Molico zero 80 g · whey 30 g"},{n:"Overnight oats (aveia, chia, linhaça, iogurte)",porcao:130,k:184.8,p:7.16,c:24.95,f:6.81,ref:"Desjejum",det:"aveia 30 g · chia 10 g · linhaça 10 g · iogurte Molico zero 80 g"}];
-function addPronto(i){const a=PRONTOS[i],m=mac1(a,a.porcao);lerCampos();pushComida(a.n,m,a.ref);toast("Adicionado ✓");renderKeep();}
+const PRONTOS=[{n:"Pizza de wrap (frango e gorgonzola)",btn:"🍕 Pizza de wrap",porcao:170,k:178.2,p:18.74,c:9.0,f:7.14,ref:"Lanche/jantar",det:"wrap Wickbold 30 g · tomate pelato 40 g · frango desfiado 70 g · gorgonzola 30 g"},{n:"Overnight oats com whey",btn:"🥣 Oats + whey",porcao:160,k:225.2,p:20.82,c:22.15,f:6.47,ref:"Desjejum",det:"aveia 30 g · chia 10 g · linhaça 10 g · iogurte Molico zero 80 g · whey 30 g"},{n:"Overnight oats (aveia, chia, linhaça, iogurte)",btn:"🥣 Overnight oats",porcao:130,k:184.8,p:7.16,c:24.95,f:6.81,ref:"Desjejum",det:"aveia 30 g · chia 10 g · linhaça 10 g · iogurte Molico zero 80 g"}];
+const EXTRAS=[{n:"Wrap integral Wickbold (1 un. ≈ 30 g)",k:250,p:10,c:43.3,f:4,porcao:30},{n:"Tomate pelado (pelato)",k:20,p:1,c:4,f:.2,porcao:40},{n:"Queijo gorgonzola",k:353,p:21.4,c:2.3,f:28.7,porcao:30},{n:"Chia, semente",k:486,p:16.5,c:42.1,f:30.7,porcao:10}];
+const prontos=()=>PRONTOS.concat(S.prontos||[]);
+function salvarPronto(){if(!calc.prato.length)return;const nome=(prompt("Nome da refeição (ex.: Pizza de wrap)")||"").trim();if(!nome)return;
+ const t=calcTotal(),g=calc.prato.reduce((a,x)=>a+(+x.g||0),0);if(!(g>0))return toast("Informe as quantidades");
+ S.prontos.push({n:nome,porcao:Math.round(g),k:t.k*100/Math.round(g),p:t.p*100/Math.round(g),c:t.c*100/Math.round(g),f:t.f*100/Math.round(g),ref:calc.ref||"Outro",det:calc.prato.map(x=>x.n.split(",")[0]+" "+Math.round(x.g)+" g").join(" · ")});
+ save();toast("Salva ✓ aparece na aba Hoje");renderMeusAlim();calcBuscar();}
+function apagarPronto(i){if(!confirm("Apagar esta refeição?"))return;S.prontos.splice(i,1);save();renderMeusAlim();calcBuscar();}
+function addPronto(i){const a=prontos()[i],m=mac1(a,a.porcao);lerCampos();pushComida(a.n,m,a.ref);toast("Adicionado ✓");renderKeep();}
 let calc={q:"",sel:null,g:100,prato:[],res:[],ref:null};
 const STOP=new Set(["de","da","do","das","dos","com","e","a","o","em","na","no","para","um","uma"]);
 function calcResultados(){
  const q=semAc(calc.q).trim().split(/\s+/).filter(t=>t&&!STOP.has(t));calc.aprox=false;if(!q.length)return [];
- const pool=PRONTOS.map(a=>({n:a.n,gr:"Pronto · "+a.porcao+" g: "+a.det,k:a.k,p:a.p,c:a.c,f:a.f,porcao:a.porcao,fav:1,nn:semAc(a.n)})).concat(S.meusAlim.map((a,i)=>({n:a.n,gr:"Meu alimento",k:+a.k||0,p:+a.p||0,c:+a.c||0,f:+a.f||0,fav:1,mi:i,nn:semAc(a.n)}))).concat(TACO_POOL);
+ const pool=EXTRAS.map(a=>Object.assign({gr:"Alimento (rótulo/referência)",nn:semAc(a.n)},a)).concat(prontos().map(a=>({n:a.n,gr:"Pronto · "+a.porcao+" g: "+a.det,k:a.k,p:a.p,c:a.c,f:a.f,porcao:a.porcao,fav:1,nn:semAc(a.n)}))).concat(S.meusAlim.map((a,i)=>({n:a.n,gr:"Meu alimento",k:+a.k||0,p:+a.p||0,c:+a.c||0,f:+a.f||0,fav:1,mi:i,nn:semAc(a.n)}))).concat(TACO_POOL);
  pool.forEach(a=>a.sc=q.filter(t=>a.nn.includes(t)).length);
  const best=Math.max(...pool.map(a=>a.sc));if(best===0)return [];
  calc.aprox=best<q.length;
@@ -530,7 +537,7 @@ function renderCalcPrato(){
  el.innerHTML=`<div class="card"><h2>Meu prato</h2><div class="list">${calc.prato.map((x,i)=>`<div class="item"><div style="min-width:0"><div class="t" style="font-size:14px">${esc(x.n)}</div><div class="s" id="pr${i}">${txtM(mac1(x,x.g))}</div></div><div class="row" style="flex-wrap:nowrap;gap:6px"><input type="number" inputmode="decimal" value="${x.g}" style="width:78px;padding:8px" oninput="calc.prato[${i}].g=+this.value||0;calcTot()"><span class="muted">g</span><button class="sec sm" onclick="calc.prato.splice(${i},1);renderCalcPrato()">✕</button></div></div>`).join("")}</div>
   <div class="kpis" style="margin-top:10px;grid-template-columns:repeat(4,1fr)" id="calcTot">${calcTotHtml(t)}</div>
   <label style="margin-top:10px">Lançar como refeição</label><select onchange="calc.ref=this.value">${REFS.map(r=>`<option ${r===calc.ref?"selected":""}>${r}</option>`).join("")}</select>
-  <div class="row" style="margin-top:10px"><button onclick="calcLancar()">Lançar no consumo de ${dest}</button><button class="sec" onclick="calc.prato=[];renderCalcPrato()">Limpar</button></div></div>`;
+  <div class="row" style="margin-top:10px"><button onclick="calcLancar()">Lançar no consumo de ${dest}</button><button class="sec" onclick="salvarPronto()">⭐ Salvar como refeição</button><button class="sec" onclick="calc.prato=[];renderCalcPrato()">Limpar</button></div></div>`;
 }
 function calcTotHtml(t){const k=(l,v,u)=>`<div class="kpi"><div class="l">${l}</div><div class="v" style="font-size:17px">${l==="kcal"?nf(v):fmt1(v)}</div></div>`;return k("kcal",t.k)+k("Prot.",t.p)+k("Carbo",t.c)+k("Gord.",t.f);}
 function calcTot(){const t=calcTotal();const e=document.getElementById("calcTot");if(e)e.innerHTML=calcTotHtml(t);calc.prato.forEach((x,i)=>{const r=document.getElementById("pr"+i);if(r)r.textContent=txtM(mac1(x,x.g));});}
@@ -546,14 +553,14 @@ function salvarMeuAlim(){
  ["ma_n","ma_k","ma_p","ma_c","ma_f"].forEach(i=>document.getElementById(i).value="");renderMeusAlim();calcBuscar();
 }
 function apagarMeuAlim(i){if(!confirm("Apagar este alimento?"))return;S.meusAlim.splice(i,1);save();renderMeusAlim();calcBuscar();}
-function renderMeusAlim(){const el=document.getElementById("meusAlim");if(!el)return;el.innerHTML=S.meusAlim.length?`<div class="list" style="margin-top:8px">${S.meusAlim.map((a,i)=>`<div class="item"><div><div class="t">${esc(a.n)}</div><div class="s">100 g: ${nf(a.k)} kcal · P ${fmt1(a.p)} · C ${fmt1(a.c)} · G ${fmt1(a.f)}</div></div><button class="sec sm" onclick="apagarMeuAlim(${i})">✕</button></div>`).join("")}</div>`:"";}
+function renderMeusAlim(){const el=document.getElementById("meusAlim");if(!el)return;const mr=document.getElementById("minhasRef");if(mr)mr.innerHTML=S.prontos.length?`<div class="card"><h2>Minhas refeições</h2><div class="list">${S.prontos.map((a,i)=>`<div class="item"><div><div class="t">${esc(a.n)}</div><div class="s">${nf(a.k*a.porcao/100)} kcal · ${esc(a.det)}</div></div><button class="sec sm" onclick="apagarPronto(${i})">✕</button></div>`).join("")}</div></div>`:"";el.innerHTML=S.meusAlim.length?`<div class="list" style="margin-top:8px">${S.meusAlim.map((a,i)=>`<div class="item"><div><div class="t">${esc(a.n)}</div><div class="s">100 g: ${nf(a.k)} kcal · P ${fmt1(a.p)} · C ${fmt1(a.c)} · G ${fmt1(a.f)}</div></div><button class="sec sm" onclick="apagarMeuAlim(${i})">✕</button></div>`).join("")}</div>`:"";}
 function vMacros(m,sub_){
  document.getElementById("hTitle").textContent="Macros";sub_.textContent="Calculadora de calorias e macros";
  m.innerHTML=`<div class="card"><h2>📷 Código de barras</h2><div class="row"><button onclick="cbCamera()">Escanear com a câmera</button><label class="btnf">Foto do código<input type="file" accept="image/*" capture="environment" onchange="cbFoto(this)"></label></div>
   <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="cb_num" inputmode="numeric" placeholder="ou digite o número" style="flex:1"><button class="sec" onclick="cbBuscar(document.getElementById('cb_num').value)">Buscar</button></div>
   <div id="cb_video"></div><div id="cb_msg" class="muted" style="margin-top:8px">Base gratuita Open Food Facts (precisa de internet). Confira os valores com o rótulo.</div></div>
  <div class="card"><h2>Buscar alimento</h2><input id="calc_q" type="search" placeholder="ex.: arroz, ovo, frango grelhado" value="${esc(calc.q)}" oninput="calc.q=this.value;calcBuscar()" autocomplete="off"><div id="calcRes" style="margin-top:10px"></div></div>
- <div id="calcSel"></div><div id="calcPrato"></div>
+ <div id="calcSel"></div><div id="calcPrato"></div><div id="minhasRef"></div>
  <div class="card"><details><summary>＋ Meus alimentos (rótulo)</summary><p class="muted" style="margin:4px 0 8px">Cadastre produtos de embalagem, como o seu whey, com os valores <b>por 100 g</b> do rótulo (porção ÷ gramas × 100).</p>
   <div class="grid2"><div style="grid-column:span 2"><label>Nome</label><input id="ma_n" placeholder="ex.: Whey Marca X"></div><div><label>kcal / 100 g</label><input id="ma_k" type="number" inputmode="decimal"></div><div><label>Proteína (g)</label><input id="ma_p" type="number" inputmode="decimal"></div><div><label>Carbo (g)</label><input id="ma_c" type="number" inputmode="decimal"></div><div><label>Gordura (g)</label><input id="ma_f" type="number" inputmode="decimal"></div></div>
   <div class="row" style="margin-top:8px"><button onclick="salvarMeuAlim()">Salvar alimento</button></div><div id="meusAlim"></div></details></div>
@@ -648,7 +655,7 @@ function vHoje(m,sub_){
  </div>
  <div class="card"><h2>Calorias consumidas</h2>
   ${comidas.length?`<div class="list">${comidas.map((c,i)=>`<div class="item"><div><div class="t">${esc(c.n||"Item")}</div><div class="s">${esc(c.r||"")}${(c.p||c.c||c.f)?" · P "+nf(c.p||0)+" C "+nf(c.c||0)+" G "+nf(c.f||0):""}</div></div><div class="row" style="flex-wrap:nowrap;align-items:center">${c.foto?`<img class="mini" data-foto="${c.foto}" alt="foto" onclick="fotoVer('${c.foto}')">`:`<label class="btnf sm" title="Adicionar foto">📷<input type="file" accept="image/*" onchange="fotoItem(${i},this)"></label>`}<b>${nf(c.k)} kcal</b><button class="sec sm" onclick="delComida(${i})">✕</button></div></div>`).join("")}</div><div class="row" style="justify-content:space-between;margin:8px 0 0"><span class="muted">Total</span><b>${nf(totCom)} kcal</b></div>${htmlMacros(diaSel)}`:`<div class="muted">Nada lançado neste dia.</div>`}
-  <div class="row" style="margin-top:10px">${PRONTOS.map((a,i)=>`<button class="sm" onclick="addPronto(${i})">🥣 ${a.porcao>130?"Oats + whey":"Overnight oats"} · ${nf(a.k*a.porcao/100)} kcal</button>`).join("")}<button class="sec sm" onclick="lerCampos();view='macros';render()">📷 Ler código de barras</button></div>
+  <div class="row" style="margin-top:10px">${prontos().map((a,i)=>`<button class="sm" onclick="addPronto(${i})">${a.btn||"🍽️ "+esc(a.n)} · ${nf(a.k*a.porcao/100)} kcal</button>`).join("")}<button class="sec sm" onclick="lerCampos();view='macros';render()">📷 Ler código de barras</button></div>
   <details style="margin-top:10px"><summary>＋ Lançar refeição do plano</summary>${botoesPlano()}<div class="row" style="margin-top:8px"><button class="sec sm" onclick="if(view==='hoje')lerCampos();view='dieta';render()">Lista de alimentos e trocas ›</button></div></details>
   ${_chips.length?`<label style="margin-top:10px">Repetir um item usado antes</label><div class="row">${_chips.map((c,i)=>`<button class="sec sm" onclick="addChip(${i})">${esc(c.n)} · ${nf(c.k)}</button>`).join("")}</div>`:""}
   <div class="grid3" style="margin-top:10px;grid-template-columns:1fr 1.3fr .8fr">
