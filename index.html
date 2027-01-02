@@ -339,7 +339,7 @@ const fmtD=d=>{const [y,m,dd]=d.split("-");return `${dd}/${m}/${y}`;};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ============ VERSÃO / ATUALIZAÇÃO ============ */
-const APP_VERSION="2.0";
+const APP_VERSION="2.1";
 function atualizar(){ // recarrega ignorando o cache do Safari
  toast("Atualizando…");
  const u=location.pathname+"?v="+Date.now()+location.hash;
@@ -651,6 +651,7 @@ function vHoje(m,sub_){
   ${!temForca&&tr?`<div class="item" style="margin-bottom:8px"><div><div class="t">${esc(tr.nome)}</div><div class="s">Planejado para ${tr.dia}${cicloTxt(diaSel)?" · "+cicloTxt(diaSel):""}</div></div><div class="row" style="flex-wrap:nowrap">${ehHoje?`<button class="sm" onclick="abrirTreino('${tr.id}')">Iniciar</button>`:""}<button class="sec sm" onclick="marcarTreino('${tr.id}')">Marcar feito</button></div></div>`:!temForca?`<div class="muted" style="margin-bottom:8px">Sem treino de força planejado neste dia.</div>`:""}
   ${feitos.length?`<div class="list">${feitos.map(a=>`<div class="item" onclick="editarAtiv('${a.k}',${a.i})"><div><div class="t">${esc(a.nome)}</div><div class="s">${[a.dur&&a.dur+" min",a.dist&&a.dist+" km",a.fc&&"FC "+a.fc,a.kcal?nf(a.kcal)+" kcal":"informar kcal ›"].filter(Boolean).join(" · ")}</div></div><span class="muted">›</span></div>`).join("")}</div>`:""}
   ${kcalAtiv?`<p class="muted" style="margin:8px 0 0">Atividades: ${nf(kcalAtiv)} kcal (já estão dentro do total do Garmin).</p>`:""}
+  <button class="sec" style="width:100%;margin-top:8px" onclick="irCorridas()">🏃 Lançar corrida</button>
   <details style="margin-top:8px"><summary>＋ Registrar cardio / outra atividade</summary>${formAtiv(false)}</details>
  </div>
  <div class="card"><h2>Calorias consumidas</h2>
@@ -791,16 +792,65 @@ function novoMarcador(){const n=document.getElementById("n_nome").value.trim();i
 
 /* ============ TREINOS ============ */
 let sessao=null; // {id, inicio, sets:{exKey:[{peso,reps,ok}]}}
+/* ============ CORRIDAS ============ */
+let abaTreino="forca";
+const corridas=()=>S.atividades.map((a,i)=>({a,i})).filter(x=>x.a.tipo==="Corrida"&&+x.a.dist>0);
+const kmTxt=n=>(+n||0).toLocaleString("pt-BR",{maximumFractionDigits:2});
+const somaKm=l=>l.reduce((t,x)=>t+(+x.a.dist||0),0);
+const numBR=v=>+String(v).trim().replace(",",".");
+function lerTempo(v){v=String(v).trim();if(!v)return 0;const p=v.split(":").map(numBR);if(p.some(n=>!(n>=0)))return NaN;
+ if(p.length===1)return p[0];if(p.length===2)return p[0]+p[1]/60;return p[0]*60+p[1]+p[2]/60;}
+function fmtTempo(min){let t=Math.round(min*60);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),sg=String(t%60).padStart(2,"0");return h?h+":"+String(m).padStart(2,"0")+":"+sg:m+":"+sg;}
+function pace(min,km){if(!min||!km)return "";const t=Math.round(min*60/km);return Math.floor(t/60)+":"+String(t%60).padStart(2,"0")+"/km";}
+function irCorridas(){view="treinos";abaTreino="corrida";sub=null;render();window.scrollTo(0,0);}
+function setAbaTreino(a){abaTreino=a;render();}
+function htmlAbaTreino(){const b=(id,t)=>`<button class="${abaTreino===id?"":"sec"}" style="flex:1" onclick="setAbaTreino('${id}')">${t}</button>`;
+ return `<div class="row" style="flex-wrap:nowrap;margin-bottom:12px">${b("forca","🏋️ Força")}${b("corrida","🏃 Corridas")}</div>`;}
+function addCorrida(){
+ const g=id=>document.getElementById(id).value;
+ const km=numBR(g("r_km")),dur=lerTempo(g("r_tempo")),data=g("r_data")||hoje();
+ if(!(km>0))return toast("Informe os km");
+ if(isNaN(dur))return toast("Tempo inválido (ex.: 32:15)");
+ const local=g("r_local"),nome=g("r_nome").trim();
+ S.atividades.push({data,tipo:"Corrida",nome:nome||(local==="Esteira"?"Corrida na esteira":"Corrida"),dur:Math.round(dur*100)/100,dist:Math.round(km*100)/100,fc:numBR(g("r_fc"))||0,kcal:numBR(g("r_kcal"))||0});
+ const c=metaCheck(data);if(c.treino!=="ok")c.treino="ok";
+ save();toast("Corrida lançada: "+kmTxt(km)+" km ✓");renderKeep();
+}
+function vCorridas(m){
+ const h=hoje(),l=corridas().sort((x,y)=>y.a.data.localeCompare(x.a.data));
+ const sem=segunda(h),mes=h.slice(0,7),ano=h.slice(0,4);
+ const doSem=l.filter(x=>x.a.data>=sem&&x.a.data<=addDias(sem,6)),doMes=l.filter(x=>x.a.data.startsWith(mes)),doAno=l.filter(x=>x.a.data.startsWith(ano));
+ const kpi=(t,lista)=>`<div class="kpi"><div class="l">${t}</div><div class="v">${kmTxt(somaKm(lista))} km</div><div class="l">${lista.length} corrida${lista.length===1?"":"s"}</div></div>`;
+ const NM=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+ const meses=[...new Set(l.map(x=>x.a.data.slice(0,7)))].sort().reverse().slice(0,12).map(k=>({k,km:somaKm(l.filter(x=>x.a.data.startsWith(k)))}));
+ const max=Math.max(1,...meses.map(x=>x.km));
+ const maior=l.reduce((a,x)=>Math.max(a,+x.a.dist),0);
+ m.innerHTML=`${htmlAbaTreino()}
+ <div class="card"><h2>Km corridos</h2><div class="kpis">${kpi("Esta semana",doSem)}${kpi("Este mês",doMes)}${kpi("Em "+ano,doAno)}${kpi("Total",l)}</div>
+  ${l.length?`<p class="muted" style="margin:8px 0 0">Maior corrida: ${kmTxt(maior)} km</p>`:""}</div>
+ <div class="card"><h2>Lançar corrida</h2><div class="grid2">
+  <div><label>Data</label><input id="r_data" type="date" value="${h}" max="${h}"></div>
+  <div><label>Local</label><select id="r_local"><option>Rua</option><option>Esteira</option></select></div>
+  <div><label>Distância (km)</label><input id="r_km" inputmode="decimal" placeholder="ex.: 5,2"></div>
+  <div><label>Tempo (min:seg)</label><input id="r_tempo" placeholder="ex.: 32:15"></div>
+  <div><label>Calorias (Garmin)</label><input id="r_kcal" inputmode="numeric"></div>
+  <div><label>FC média</label><input id="r_fc" inputmode="numeric"></div></div>
+  <label style="margin-top:8px">Nome (opcional)</label><input id="r_nome" placeholder="ex.: longão de sábado">
+  <div class="row" style="margin-top:10px"><button style="width:100%" onclick="addCorrida()">Lançar corrida</button></div></div>
+ ${meses.length?`<div class="card"><h2>Km por mês</h2>${meses.map(x=>`<div style="margin-bottom:8px"><div class="row" style="justify-content:space-between"><span>${NM[+x.k.slice(5)-1]}/${x.k.slice(0,4)}</span><b>${kmTxt(x.km)} km</b></div><div style="height:8px;border-radius:8px;background:rgba(255,255,255,.12)"><div style="height:8px;border-radius:8px;width:${x.km/max*100}%;background:linear-gradient(90deg,#a78bfa,#e879f9)"></div></div></div>`).join("")}</div>`:""}
+ <div class="card"><h2>Histórico</h2>${l.length?`<div class="list">${l.map(x=>`<div class="item" onclick="editarAtiv('ativ',${x.i})"><div><div class="t">${kmTxt(x.a.dist)} km · ${esc(x.a.nome||"Corrida")}</div><div class="s">${[fmtD(x.a.data),x.a.dur&&fmtTempo(x.a.dur),pace(x.a.dur,x.a.dist),x.a.fc&&"FC "+x.a.fc,x.a.kcal&&nf(x.a.kcal)+" kcal"].filter(Boolean).join(" · ")}</div></div><span class="muted">›</span></div>`).join("")}</div><p class="muted">Toque numa corrida para corrigir ou apagar.</p>`:`<div class="muted">Nenhuma corrida lançada ainda.</div>`}</div>`;
+}
 function vTreinos(m,sub_){
  document.getElementById("hTitle").textContent="Treinos"; sub_.textContent="Força, cardio e dados do Garmin";
  if(sessao){return vSessao(m);}
+ if(abaTreino==="corrida"){return vCorridas(m);}
  const sem=segunda(hoje()),fimS=addDias(sem,6);
  const todos=[...S.logs.map((l,i)=>({k:"log",i,data:l.data,nome:l.nome,dur:+l.dur||0,kcal:+l.kcal||0,dist:0})),...S.atividades.map((a,i)=>({k:"ativ",i,data:a.data,nome:a.nome||a.tipo,dur:+a.dur||0,kcal:+a.kcal||0,dist:+a.dist||0}))];
  const wk=todos.filter(a=>a.data>=sem&&a.data<=fimS);
  const forca=wk.filter(a=>a.k==="log").length,outras=wk.filter(a=>a.k==="ativ").length;
  const min=wk.reduce((a,x)=>a+x.dur,0),kc=wk.reduce((a,x)=>a+x.kcal,0);
  const hist=todos.slice().sort((a,b)=>b.data.localeCompare(a.data)).slice(0,15);
- m.innerHTML=`${htmlCiclo()}<div class="card"><h2>🥋 Karatê Kyokushin</h2><div class="muted">Sem registro no relógio: um toque lança ${KARATE_MIN} min e ~${karateKcal()} kcal (média) de hoje.</div>${htmlKarate(hoje())}</div><div class="card"><h2>Esta semana</h2><div class="kpis">
+ m.innerHTML=`${htmlAbaTreino()}${htmlCiclo()}<div class="card"><h2>🥋 Karatê Kyokushin</h2><div class="muted">Sem registro no relógio: um toque lança ${KARATE_MIN} min e ~${karateKcal()} kcal (média) de hoje.</div>${htmlKarate(hoje())}</div><div class="card"><h2>Esta semana</h2><div class="kpis">
   <div class="kpi"><div class="l">Treinos de força</div><div class="v">${forca}/5</div></div>
   <div class="kpi"><div class="l">Cardio e outras</div><div class="v">${outras}</div></div>
   <div class="kpi"><div class="l">Tempo ativo</div><div class="v">${nf(min)} min</div></div>
